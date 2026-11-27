@@ -7,8 +7,6 @@
   var S = window.Store;
   var E = window.Eess;
   var M = window.Mensajes;
-  var F = window.Seguimiento;
-  var C = window.CARDIO_CONFIG || {};
 
   // Los puestos donde se mide salen del mismo registro que los centros de
   // referencia: una sola lista, marcada por capacidad. Elegir uno rellena la
@@ -51,10 +49,7 @@
     telefono: M.PHONE_LENGTH,
     altitude: 4,
     preSpo2: 3,
-    postSpo2: 3,
-    scheduleCount: 2,
-    scheduleHour: 2,
-    scheduleMinute: 2
+    postSpo2: 3
   };
 
   function escAttr(s) {
@@ -77,71 +72,10 @@
       ' ' + d.toLocaleTimeString('es-PE', { hour: '2-digit', minute: '2-digit' });
   }
 
-  // La configuración real (token, número) vive en el servidor. Aquí solo se
-  // sabe si hay un endpoint al que preguntar; si el servidor no tiene las
-  // variables de entorno puestas, el error llega recién al intentar enviar.
-  function followupConfigured() {
-    return !!String(C.WHATSAPP_API_ENDPOINT || '').trim();
-  }
-
-  function safeServiceError(error) {
-    return String(error && error.message || 'No se pudo conectar con el servicio.').slice(0, 250);
-  }
-
-  async function sendWhatsAppText(to, body) {
-    if (!followupConfigured()) throw new Error('El envío de WhatsApp no está configurado.');
-    var response = await fetch(C.WHATSAPP_API_ENDPOINT, {
-      method: 'POST',
-      headers: { 'Content-Type': 'application/json' },
-      body: JSON.stringify({ to: M.normalizePhone(to), body: body })
-    });
-    var result;
-    try { result = await response.json(); } catch (_) { result = {}; }
-    if (!response.ok) throw new Error(result.error || ('WhatsApp respondió HTTP ' + response.status + '.'));
-    if (!result.id) throw new Error('WhatsApp no devolvió el identificador del mensaje.');
-    return { id: result.id };
-  }
-
-  var followupRunnerBusy = false;
-  async function processDueFollowups() {
-    if (followupRunnerBusy || !followupConfigured() || !S.available()) return;
-    followupRunnerBusy = true;
-    try {
-      var records = S.allEvaluations();
-      for (var i = 0; i < records.length; i++) {
-        var record = records[i];
-        var deliveries = record.seguimientoProgramadoEntregas || [];
-        for (var j = 0; j < deliveries.length; j++) {
-          var delivery = deliveries[j];
-          var dueAt = delivery.nextAttemptAt || delivery.scheduledAt;
-          if (delivery.status !== 'pending' || new Date(dueAt).getTime() > Date.now()) continue;
-          delivery.status = 'sending';
-          S.updateEvaluation(record.id, { seguimientoProgramadoEntregas: deliveries });
-          try {
-            var sent = await sendWhatsAppText(record.seguimientoProgramadoDestino, record.seguimientoProgramadoMensaje);
-            delivery.status = 'accepted';
-            delivery.messageId = sent.id;
-            delivery.acceptedAt = new Date().toISOString();
-            delete delivery.lastError;
-            delete delivery.nextAttemptAt;
-            toast('Mensaje de seguimiento enviado.');
-          } catch (error) {
-            delivery.status = 'pending';
-            delivery.lastError = safeServiceError(error);
-            delivery.nextAttemptAt = new Date(Date.now() + 60000).toISOString();
-            toast('No se pudo enviar el seguimiento: ' + delivery.lastError);
-          }
-          S.updateEvaluation(record.id, {
-            seguimientoProgramadoEntregas: deliveries,
-            seguimientoProgramadoUltimoError: delivery.lastError || '',
-            seguimientoProgramadoUltimoEnvio: delivery.acceptedAt || ''
-          });
-        }
-      }
-    } finally {
-      followupRunnerBusy = false;
-    }
-  }
+  /* Seguimiento por WhatsApp desactivado por indicación de las cardiólogas:
+   * saturaba de mensajes y podía alarmar a la familia. Se quitó el envío, la
+   * programación y el proxy (api/whatsapp.js); recuperarlos desde git si se
+   * reactiva. */
 
   function initialState() {
     return {
@@ -153,12 +87,6 @@
       dniMadre: '',
       telefono: '',
       dischargeAt: null,
-      scheduleDate: todayISO(),
-      scheduleHour: '09',
-      scheduleMinute: '00',
-      scheduleEveryDays: '1',
-      scheduleCount: '3',
-      scheduleSaved: null,
       // La fecha se rellena con hoy porque casi todo registro es del día. La
       // HORA se deja vacía a propósito: ponerla por defecto afirmaría que el
       // niño acaba de nacer, y de ahí salen los minutos de vida que eligen el
@@ -249,7 +177,10 @@
   }
   function dniOk() { return S.isValidDni(state.dniMadre); }
   function canProceedPatient() {
-    return cuiOk() && dniOk() && currentMode() != null && altitudeValue() != null;
+    // ponytail: la ruta de adaptación (< 24 h) quedó desactivada por indicación
+    // de las cardiólogas; el modelo sigue en triage.js. Reactivar = volver a
+    // aceptar 'adaptation' aquí y en modeBanner.
+    return cuiOk() && dniOk() && currentMode() === 'cchd' && altitudeValue() != null;
   }
 
   /* Mientras el código va a medias se muestra cuánto falta, en tono neutro.
@@ -413,81 +344,7 @@
         var saved = S.updateEvaluation(state.lastEvalId, { altaEn: stamp, altaEstado: 'registrada' });
         if (!saved.ok) toast('No se pudo registrar el alta (' + saved.error + ').');
       }
-      setState({ screen: 'schedule', dischargeAt: stamp, scheduleSaved: null });
-    },
-
-    saveFollowupSchedule: function () {
-      if (!followupConfigured()) {
-        toast('El envío de WhatsApp no está configurado en esta demo.');
-        return;
-      }
-      var cfg = F.normalize({
-        firstDate: state.scheduleDate,
-        time: scheduleTimeValue(),
-        everyDays: state.scheduleEveryDays,
-        count: state.scheduleCount
-      });
-      if (!M.isValidPhone(state.telefono)) {
-        toast('Ingrese un celular peruano válido para programar los mensajes.');
-        return;
-      }
-      if (!cfg || !state.dischargeAt) {
-        toast('Revise la fecha, la hora, la frecuencia y la cantidad de envíos.');
-        return;
-      }
-      if (!state.lastEvalId) {
-        toast('No se puede programar: la evaluación no quedó guardada.');
-        return;
-      }
-
-      var occurrences = F.buildOccurrences(cfg);
-      if (!occurrences.length || new Date(occurrences[0]).getTime() < Date.now() - 60000) {
-        toast('La fecha y hora del primer mensaje no pueden estar en el pasado.');
-        return;
-      }
-      var programmedAt = new Date().toISOString();
-      var schedule = {
-        estado: 'programado_local',
-        destino: M.normalizePhone(state.telefono),
-        firstDate: cfg.firstDate,
-        time: cfg.time,
-        everyDays: cfg.everyDays,
-        count: cfg.count,
-        occurrences: occurrences,
-        deliveries: occurrences.map(function (scheduledAt) {
-          return { scheduledAt: scheduledAt, status: 'pending' };
-        }),
-        programmedAt: programmedAt,
-        message: M.buildCheckIn({ establecimiento: state.locationName })
-      };
-      var res = S.updateEvaluation(state.lastEvalId, {
-        seguimientoProgramadoEstado: schedule.estado,
-        seguimientoProgramadoDestino: schedule.destino,
-        seguimientoProgramadoFecha: schedule.firstDate,
-        seguimientoProgramadoHora: schedule.time,
-        seguimientoProgramadoCadaDias: schedule.everyDays,
-        seguimientoProgramadoCantidad: schedule.count,
-        seguimientoProgramadoEnvios: schedule.occurrences,
-        seguimientoProgramadoEntregas: schedule.deliveries,
-        seguimientoProgramadoEn: schedule.programmedAt,
-        seguimientoProgramadoMensaje: schedule.message
-      });
-      if (!res.ok) { toast('No se pudo guardar la programación (' + res.error + ').'); return; }
-      S.upsertChild({ cui: state.cui, telefono: state.telefono });
-      setState({ scheduleSaved: schedule });
-      processDueFollowups();
-      toast('Seguimiento programado correctamente.');
-    },
-
-    editFollowupSchedule: function () {
-      setState({ scheduleSaved: null });
-    },
-
-    skipFollowupSchedule: function () {
-      if (state.lastEvalId) {
-        S.updateEvaluation(state.lastEvalId, { seguimientoProgramadoEstado: 'omitido' });
-      }
-      newPatient();
+      setState({ screen: 'schedule', dischargeAt: stamp });
     },
 
     // ---- derivación ----
@@ -753,9 +610,9 @@
       return '<div class="mode-banner danger">La hora de nacimiento está en el futuro. Corríjala para continuar.</div>';
     }
     if (mode === 'adaptation') {
-      return '<div class="mode-banner amber"><strong>Evaluación de adaptación</strong>' +
-        '<span>Menos de 24 h de vida. Se compara contra percentiles por minuto de vida corregidos por altitud. ' +
-        'Esto <strong>no</strong> es un tamizaje de cardiopatía: ese debe hacerse a partir de las 24 h.</span></div>';
+      return '<div class="mode-banner amber"><strong>Aún no corresponde el tamizaje</strong>' +
+        '<span>El tamizaje se realiza a partir de las 24 h de vida: desde el ' +
+        escText(fmtDateTime(new Date(birthTimestamp() + T.CAL.ADAPT_MAX_MIN * 60000).toISOString())) + '.</span></div>';
     }
     var st = altitudeValue() != null ? T.getStratum(altitudeValue()) : null;
     return '<div class="mode-banner teal"><strong>Tamizaje de cardiopatía congénita crítica</strong>' +
@@ -1004,92 +861,15 @@
       : 'Sin almacenamiento disponible: este registro no se guardó.') + '</div>';
   }
 
-  function schedulePreview(occurrences) {
-    if (!occurrences.length) return '<div class="schedule-empty">Complete una programación válida para ver los envíos.</div>';
-    return '<div class="schedule-timeline">' + occurrences.slice(0, 4).map(function (iso, i) {
-      return '<div class="schedule-occurrence"><span>' + (i + 1) + '</span><strong>' + escText(fmtDateTime(iso)) + '</strong></div>';
-    }).join('') + (occurrences.length > 4
-      ? '<div class="schedule-more">+' + (occurrences.length - 4) + ' envíos con la misma frecuencia</div>' : '') + '</div>';
-  }
-
-  function scheduleTimeValue() {
-    var hour = Number(state.scheduleHour);
-    var minute = Number(state.scheduleMinute);
-    if (!/^\d{1,2}$/.test(state.scheduleHour) || hour < 0 || hour > 23) return '';
-    if (!/^\d{1,2}$/.test(state.scheduleMinute) || minute < 0 || minute > 59) return '';
-    return String(hour).padStart(2, '0') + ':' + String(minute).padStart(2, '0');
-  }
-
-  /* Campos de texto separados: los selectores y el reloj nativo se cerraban al
-   * instante en algunos WebView Android. Aquí el personal escribe directamente. */
-  function scheduleTimeControl() {
-    return '<div class="schedule-time-parts">' +
-      '<input id="schedule-hour" class="field-input" type="text" inputmode="numeric" pattern="[0-9]*" maxlength="2" ' +
-      'aria-label="Hora" data-bind="scheduleHour" value="' + escAttr(state.scheduleHour) + '" placeholder="HH" />' +
-      '<span aria-hidden="true">:</span>' +
-      '<input id="schedule-minute" class="field-input" type="text" inputmode="numeric" pattern="[0-9]*" maxlength="2" ' +
-      'aria-label="Minutos" data-bind="scheduleMinute" value="' + escAttr(state.scheduleMinute) + '" placeholder="MM" /></div>';
-  }
-
+  /* Confirmación de alta. Sin programación de mensajes (ver nota al inicio). */
   function scheduleScreen() {
-    var cfg = F.normalize({
-      firstDate: state.scheduleDate,
-      time: scheduleTimeValue(),
-      everyDays: state.scheduleEveryDays,
-      count: state.scheduleCount
-    });
-    var occurrences = cfg ? F.buildOccurrences(cfg) : [];
-    var phoneOk = M.isValidPhone(state.telefono);
-    var freqOptions = F.FREQUENCIES.map(function (f) {
-      return '<option value="' + f.days + '"' + (Number(state.scheduleEveryDays) === f.days ? ' selected' : '') + '>' +
-        escText(f.label) + '</option>';
-    }).join('');
-
-    if (state.scheduleSaved) {
-      return '<div class="screen schedule-screen">' +
-        '<div class="discharge-mark" aria-hidden="true">✓</div>' +
-        '<div class="step-title">Seguimiento programado</div>' +
-        '<div class="screen-sub">Alta registrada · ' + escText(state.telefono) + '</div>' +
-        '<div class="schedule-status"><strong>Seguimiento programado correctamente</strong>' +
-        '<span>El primer mensaje se enviará en la fecha y hora indicadas.</span></div>' +
-        schedulePreview(state.scheduleSaved.occurrences) +
-        '<div class="msg-preview">' + escText(state.scheduleSaved.message) + '</div>' +
-        '<div class="spacer"></div>' +
-        '<button type="button" class="btn-primary btn-green" data-action="finishPatient">Finalizar</button></div>';
-    }
-
     return '<div class="screen schedule-screen">' +
       '<div class="discharge-mark" aria-hidden="true">✓</div>' +
       '<div><div class="step-title">Alta registrada</div>' +
-      '<div class="screen-sub">Programe mensajes para preguntar cómo sigue el recién nacido.</div></div>' +
-      '<div class="schedule-note"><strong>Mensajes de seguimiento</strong>' +
-      '<span>La familia recibirá una consulta de bienestar en cada fecha programada.</span></div>' +
-      '<div><label class="field-label" for="schedule-phone">Celular del cuidador</label>' +
-      '<input id="schedule-phone" class="field-input mono" type="text" inputmode="numeric" pattern="[0-9]*" ' +
-      'maxlength="' + M.PHONE_LENGTH + '" data-bind="telefono" value="' + escAttr(state.telefono) + '" placeholder="9XXXXXXXX" />' +
-      (!phoneOk && state.telefono ? '<div class="field-error">Ingrese 9 dígitos empezando por 9.</div>' : '') + '</div>' +
-      '<div class="schedule-grid">' +
-      '<div><label class="field-label" for="schedule-date">Fecha del primer mensaje</label>' +
-      '<input id="schedule-date" class="field-input" type="date" min="' + todayISO() + '" ' +
-      'data-bind-change="scheduleDate" value="' + escAttr(state.scheduleDate) + '" /></div>' +
-      '<div><label class="field-label" for="schedule-hour">Hora y minutos</label>' + scheduleTimeControl() + '</div>' +
-      '<div><label class="field-label" for="schedule-frequency">Frecuencia</label>' +
-      '<select id="schedule-frequency" class="field-input" data-bind-change="scheduleEveryDays">' + freqOptions + '</select></div>' +
-      '<div><label class="field-label" for="schedule-count">Cantidad de envíos</label>' +
-      '<div class="unit-input"><input id="schedule-count" class="field-input" type="text" inputmode="numeric" maxlength="2" ' +
-      'data-bind="scheduleCount" value="' + escAttr(state.scheduleCount) + '" /><span>máx. 12</span></div></div>' +
-      '</div>' +
-      '<div><div class="group-title">Próximos envíos</div>' + schedulePreview(occurrences) + '</div>' +
-      '<details class="schedule-message"><summary>Ver mensaje que recibirá la familia</summary>' +
-      '<div class="msg-preview">' + escText(M.buildCheckIn({ establecimiento: state.locationName })) + '</div></details>' +
-      (followupConfigured()
-        ? '<div class="schedule-pending">Los mensajes se enviarán al llegar cada fecha y hora programada.</div>'
-        : '<div class="field-error">El envío de WhatsApp no está configurado para esta demo.</div>') +
+      '<div class="screen-sub">' + escText(fmtDateTime(state.dischargeAt)) + '</div></div>' +
       '<div class="spacer"></div>' +
-      '<button type="button" class="btn-primary btn-green" data-action="saveFollowupSchedule"' +
-      (cfg && phoneOk && followupConfigured() ? '' : ' disabled') + '>Programar seguimiento</button>' +
-      '<button type="button" class="link schedule-skip" data-action="skipFollowupSchedule">Finalizar sin programar</button>' +
-      '</div>';
+      '<button type="button" class="btn-primary btn-green" data-action="finishPatient">Finalizar</button>' +
+      storedNote() + '</div>';
   }
 
   /* Botón de ayuda. Aparece en todos los resultados: el personal puede querer
@@ -1537,9 +1317,4 @@
   });
 
   render();
-  processDueFollowups();
-  setInterval(processDueFollowups, 10000);
-  document.addEventListener('visibilitychange', function () {
-    if (!document.hidden) processDueFollowups();
-  });
 })();

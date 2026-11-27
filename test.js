@@ -804,27 +804,26 @@ check('el resultado verde conduce solo al alta y no al flujo manual wa.me', () =
   assert.ok(result.indexOf('referralBlock()', alta) > alta, 'Dar de alta debe preceder las acciones secundarias');
 });
 
-check('la hora del seguimiento no usa el selector nativo que se cerraba al repintar', () => {
-  const source = fs.readFileSync('./www/app.js', 'utf8');
-  const schedule = source.slice(source.indexOf('function scheduleScreen'), source.indexOf('function referralBlock'));
-  assert.ok(!schedule.includes('type="time"'), 'la agenda no debe usar input time nativo');
-  assert.ok(source.includes('id="schedule-hour" class="field-input" type="text"'));
-  assert.ok(source.includes('id="schedule-minute" class="field-input" type="text"'));
-  assert.ok(source.includes('data-bind="scheduleHour"'));
-  assert.ok(source.includes('data-bind="scheduleMinute"'));
-  assert.ok(!source.includes('data-time-bind'));
+check('la versión del estudio no envía WhatsApp ni programa mensajes', () => {
+  // Desactivado por indicación de las cardiólogas: saturaba de mensajes y
+  // podía alarmar a la familia.
+  const app = fs.readFileSync('./www/app.js', 'utf8');
+  const html = fs.readFileSync('./www/index.html', 'utf8');
+  assert.ok(!fs.existsSync('./api/whatsapp.js'));
+  assert.ok(!fs.existsSync('./www/config.js'));
+  for (const s of ['fetch(', 'graph.facebook.com', 'WHATSAPP', 'processDueFollowups', 'id="schedule-phone"']) {
+    assert.ok(!app.includes(s), 'app.js no debe contener ' + s);
+  }
+  assert.ok(!html.includes('config.js'));
+  assert.ok(!html.includes('seguimiento.js'));
 });
 
-check('la demo frontend usa directamente el endpoint de texto de Meta', () => {
+check('la versión del estudio no evalúa con menos de 24 h de vida', () => {
   const app = fs.readFileSync('./www/app.js', 'utf8');
-  const config = fs.readFileSync('./www/config.js', 'utf8');
-  assert.ok(app.includes("'https://graph.facebook.com/'"));
-  assert.ok(app.includes("Authorization: 'Bearer ' + C.META_WHATSAPP_ACCESS_TOKEN"));
-  assert.ok(app.includes("type: 'text'"));
-  assert.ok(app.includes("text: { preview_url: false, body: body }"));
-  assert.ok(app.includes('setInterval(processDueFollowups, 10000)'));
-  assert.ok(app.includes('type="date"'));
-  assert.ok(config.includes("META_GRAPH_API_VERSION: 'v23.0'"));
+  assert.ok(app.includes("dniOk() && currentMode() === 'cchd' && altitudeValue() != null"));
+  assert.ok(app.includes('El tamizaje se realiza a partir de las 24 h de vida'));
+  // El modelo se conserva en triage.js; solo la interfaz deja de ofrecerlo.
+  assert.strictEqual(T.modeForMinutes(1439), 'adaptation');
 });
 
 check('la derivación registra y exporta los antecedentes prenatales', () => {

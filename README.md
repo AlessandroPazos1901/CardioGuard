@@ -9,6 +9,11 @@ de salud sin conexión.
 La app elige **uno solo** según el tiempo de vida del recién nacido. Nunca los
 combina.
 
+> **Ruta `< 24 h` desactivada en la interfaz** por indicación de las
+> cardiólogas: con menos de 24 h de vida la app informa desde cuándo corresponde
+> el tamizaje y no deja continuar. El modelo de adaptación sigue en `triage.js`
+> y en los tests.
+
 | | `< 24 h` — Adaptación | `>= 24 h` — Tamizaje CCHD |
 |---|---|---|
 | Base | Curvas tipo Dawson por minuto de vida | AAP + estratos ANDES-CHD |
@@ -150,49 +155,15 @@ del centro de la ciudad, no del predio; `capacidad` es una clasificación
 conservadora por categoría; y **no hay teléfonos**, porque un número inventado en
 una app clínica es peor que ninguno. Un test lo verifica.
 
-## Seguimiento a la familia por WhatsApp
+## Seguimiento a la familia por WhatsApp — desactivado
 
-El seguimiento se ofrece únicamente después de un tamizaje CCHD verde sin
-signos. En la pantalla de resultado, **Dar de alta** abre el registro del celular
-y la programación; no existe un flujo paralelo por enlace `wa.me`.
-
-Tres decisiones que están fijadas con tests:
-
-- **El mensaje no lleva el código RN, DNI ni saturaciones.** WhatsApp no es un canal
-  seguro, y la familia no necesita la cifra: necesita saber qué hacer.
-- **Sin jerga médica.** Nada de «cianosis», «taquipnea» ni «pre-ductal». Los
-  signos van como los ve un padre — «se pone morado», «se cansa al lactar» — y el
-  mensaje cierra diciendo que *no* son gases, frío ni soroche, que es
-  exactamente la confusión que documenta el trabajo de campo.
-
-El celular del cuidador no se solicita durante el tamizaje. Se registra al
-momento de dar de alta, dentro de la programación del seguimiento. La falta de
-un teléfono nunca impide realizar la evaluación clínica.
-
-### Seguimiento programado después del alta
-
-Un tamizaje CCHD verde sin signos habilita **Dar de alta** y, a continuación,
-una agenda simple: fecha y hora del primer envío, frecuencia y cantidad finita de
-mensajes. La app calcula las fechas, guarda la programación contra la evaluación
-y añade sus campos al CSV.
-
-Para esta demo sin backend, la app revisa localmente las fechas pendientes y, al
-llegar cada una, envía el mensaje directamente desde el frontend a:
-
-```text
-POST https://graph.facebook.com/<API_VERSION>/<PHONE_NUMBER_ID>/messages
-```
-
-El cuerpo usa `messaging_product: "whatsapp"`, destinatario individual y
-`type: "text"`. La respuesta solo se marca como aceptada cuando Meta devuelve el
-identificador `wamid`. La configuración de la demo está en `www/config.js`.
-
-Esta modalidad expone el token dentro del APK. El ejecutor revisa cada diez
-segundos mientras la aplicación está abierta y vuelve a revisar lo vencido al
-abrirse o recuperar visibilidad. Android puede suspender una aplicación cerrada,
-por lo que esta programación local es únicamente para la demo. Un mensaje simple
-puede ser rechazado por Meta si la conversación no está dentro de una ventana de
-servicio habilitada.
+Desactivado en la versión del estudio por indicación de las cardiólogas: los
+mensajes periódicos podían saturar a la familia o alarmarla. **Dar de alta**
+solo registra el alta. Se quitaron el envío, la programación, `www/config.js` y
+el proxy `api/whatsapp.js` (que además no tenía autenticación). La
+implementación anterior está en el historial de git (commit `b0146b0`).
+`www/mensajes.js` y `www/seguimiento.js` siguen en el repo con sus tests, pero la
+interfaz no los usa para enviar nada.
 
 ## Almacenamiento
 
