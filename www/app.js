@@ -177,7 +177,7 @@
   }
   function dniOk() { return S.isValidDni(state.dniMadre); }
   function canProceedPatient() {
-    // ponytail: la ruta de adaptación (< 24 h) quedó desactivada por indicación
+    // la ruta de adaptación (< 24 h) quedó desactivada por indicación
     // de las cardiólogas; el modelo sigue en triage.js. Reactivar = volver a
     // aceptar 'adaptation' aquí y en modeBanner.
     return cuiOk() && dniOk() && currentMode() === 'cchd' && altitudeValue() != null;
@@ -432,7 +432,7 @@
 
   // El plugin nativo de Capacitor entrega la altitud del GPS; el API del
   // navegador la deja en null en la mayoría de equipos de escritorio.
-  // ponytail: coords.altitude es altura elipsoidal WGS84. En los Andes el
+  // coords.altitude es altura elipsoidal WGS84. En los Andes el
   // geoide está unos 30–50 m por debajo, lo que a 0.0035 %/m mueve el umbral
   // menos de 0.2 puntos. Si alguna vez importa, restar la ondulación aquí.
   function getPosition() {

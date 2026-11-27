@@ -207,3 +207,12 @@ Fuera de alcance por ahora: sincronización con un servidor central. Los datos
 viven en el equipo y salen por CSV. No hay cifrado: en Android el sandbox impide
 que otras apps lean el almacenamiento, pero un equipo desbloqueado expone los
 registros — de ahí que exista el borrado tras exportar.
+
+## Autoría y licencia
+
+Autoría del equipo: Silvia Ocampo, Nelzy Mendoza, Tania Barreda, Alessandro
+Pazos, Lynn Quintana y Milagros Lazo.
+
+Publicado bajo la [Licencia Apache 2.0](LICENSE), según las bases del hackatón,
+que exigen licencia abierta. El aviso de autoría está en [NOTICE](NOTICE) y debe
+conservarse en cualquier redistribución o versión derivada.

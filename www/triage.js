@@ -163,7 +163,7 @@
     { t: 1440, p3: 90, p10: 92, p50: 96 }
   ];
 
-  // ponytail: interpolación lineal entre filas adyacentes. El tramo denso
+  // interpolación lineal entre filas adyacentes. El tramo denso
   // (1–10 min) la tolera bien y el tramo 60–1440 min solo se mueve 5 puntos.
   // Si hiciera falta más fidelidad en la curva, interpolar en log(t).
   function adaptationRef(minutes) {

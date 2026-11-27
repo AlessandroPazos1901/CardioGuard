@@ -13,7 +13,7 @@
  *
  * localStorage a propósito: API nativa, síncrona, idéntica en el navegador y
  * dentro del APK.
- * ponytail: el límite ronda 5 MB (~10 000 evaluaciones). Si un puesto se
+ * el límite ronda 5 MB (~10 000 evaluaciones). Si un puesto se
  * acercara, migrar a IndexedDB conservando esta interfaz.
  */
 (function (root) {

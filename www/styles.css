@@ -1,5 +1,5 @@
 /* Cardio Alerta. Sin recursos remotos: la app debe arrancar sin red.
-   ponytail: se usa la serif del sistema en vez de Source Serif 4. Si hace
+   se usa la serif del sistema en vez de Source Serif 4. Si hace
    falta la tipografía exacta, basta con soltar el .woff2 en www/fonts/ y
    añadir una @font-face aquí — sin CDN. */
 :root {

@@ -2,6 +2,7 @@
   "name": "cardio-alerta",
   "version": "1.0.0",
   "private": true,
+  "license": "Apache-2.0",
   "description": "Tamizaje neonatal de cardiopatía congénita crítica y evaluación de adaptación, corregidos por altitud.",
   "scripts": {
     "test": "node test.js",
